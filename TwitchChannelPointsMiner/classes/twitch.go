@@ -1554,7 +1554,8 @@ func (t *Twitch) findEligibleClipOrVod(streamer *entities.Streamer, broadcastids
 			}
 			respdata := navigate(resp, "data.user."+mode)
 			if respdata == nil {
-				return false, fmt.Errorf("missing %s data for channel %s", mode, streamer.ChannelID)
+				// todo: retry a few times??
+				return false, fmt.Errorf("missing %s data for channel %s: %s", mode, streamer.ChannelID, resp)
 			}
 			data := respdata.(map[string]interface{})
 			edges, _ := data["edges"].([]interface{})
