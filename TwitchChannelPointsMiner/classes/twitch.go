@@ -511,6 +511,7 @@ type streamInfoResult struct {
 	ViewersCount        int
 	CreatedAt           time.Time
 	WatchStreakComplete bool
+	AchievementAt       time.Time
 }
 
 func parseRFC3339Timestamp(value string) time.Time {
@@ -672,8 +673,8 @@ func (t *Twitch) streamInfo(streamer *entities.Streamer) (*streamInfoResult, err
 		return nil, err
 	}
 	if streamer.Settings.WatchStreak && streamer.ChannelID != "" {
-		achievementAt := t.rewardListAchievementAt(streamer.ChannelID)
-		result.WatchStreakComplete = currentStreamHasCompletedWatchStreak(result.CreatedAt, achievementAt)
+		result.AchievementAt = t.rewardListAchievementAt(streamer.ChannelID)
+		result.WatchStreakComplete = currentStreamHasCompletedWatchStreak(result.CreatedAt, result.AchievementAt)
 	}
 	return result, nil
 }
@@ -701,7 +702,12 @@ func (t *Twitch) UpdateStream(streamer *entities.Streamer) error {
 		info.CreatedAt,
 		constants.DropID,
 	)
-	if info.WatchStreakComplete {
+	if info.AchievementAt.IsZero() || time.Now().Sub(info.AchievementAt) > 24 * time.Hour {
+		// as of November 2026, very long streams have had their watch streaks reset even when
+		// they should count as warm-started, so try to re-watch them at least once a day
+		streamer.CompletedWatchStreak = false
+		streamer.Stream.WatchStreakMissing = true
+	} else if info.WatchStreakComplete {
 		streamer.CompletedWatchStreak = true
 		streamer.Stream.WatchStreakMissing = false
 	}
