@@ -702,9 +702,23 @@ func (t *Twitch) UpdateStream(streamer *entities.Streamer) error {
 		info.CreatedAt,
 		constants.DropID,
 	)
+	// as of November 2026, very long streams have had their watch streaks reset even when
+	// they should count as warm-started, so try to re-watch them at least once a day
+	rewatch := false
 	if info.AchievementAt.IsZero() || time.Now().Sub(info.AchievementAt) > 24 * time.Hour {
-		// as of November 2026, very long streams have had their watch streaks reset even when
-		// they should count as warm-started, so try to re-watch them at least once a day
+		// have to check for isWatchStreakOptOut, because streamers with that setting
+		// do not update their AchievementAt when they earn channel points
+		op := constants.ClonePersistedOperation(constants.GQLOperations.WatchStreakExperiment)
+		if op.Variables == nil {
+			op.Variables = map[string]interface{}{}
+		}
+		op.Variables["channelID"] = streamer.ChannelID
+		resp, err := t.PostGQL(op)
+		if err == nil {
+			rewatch = !navigate(resp, "data.channelViewerMilestoneSettings.isWatchStreakOptOut").(bool)
+		}
+	}
+	if rewatch {
 		streamer.CompletedWatchStreak = false
 		streamer.Stream.WatchStreakMissing = true
 	} else if info.WatchStreakComplete {

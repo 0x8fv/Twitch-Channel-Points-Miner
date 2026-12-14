@@ -98,6 +98,7 @@ var GQLOperations = struct {
 	ContributeCommunityPointsCommunityGoal GQLPersistedOperation
 	ClipsCardsUser                         GQLPersistedOperation
 	FilterableVideoTowerVideos             GQLPersistedOperation
+	WatchStreakExperiment                  GQLPersistedOperation
 }{
 	URL:                          "https://gql.twitch.tv/gql",
 	IntegrityURL:                 "https://gql.twitch.tv/integrity",
@@ -146,6 +147,7 @@ var GQLOperations = struct {
 		"limit":     20,
 		"videoSort": "TIME",
 	}),
+	WatchStreakExperiment: newPersistedOperation("WatchStreakExperiment", "ec1ad3e0e7a2c3c3c762652f7a42b12da8b4db074fe99f0d29b2febd330465db", nil),
 }
 
 func newPersistedOperation(name, hash string, variables map[string]interface{}) GQLPersistedOperation {
