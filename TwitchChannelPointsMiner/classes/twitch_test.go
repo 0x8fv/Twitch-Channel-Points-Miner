@@ -47,6 +47,8 @@ func newTestTwitch(t *testing.T, responder func(operation string) (*http.Respons
 				operation = "WithIsStreamLiveQuery"
 			case strings.Contains(body, `"operationName":"RewardList"`):
 				operation = "RewardList"
+			case strings.Contains(body, `"operationName":"DropsPage_ClaimDropRewards"`):
+				operation = "DropsPage_ClaimDropRewards"
 			default:
 				t.Fatalf("unexpected request body: %s", body)
 			}
@@ -463,6 +465,62 @@ func TestDropStatusesFromInventoryParsesProgress(t *testing.T) {
 	}
 	if status.Claimable {
 		t.Fatalf("drop should not be claimable before required progress")
+	}
+}
+
+func TestDropStatusesFromInventoryMarksUnlinkedAccount(t *testing.T) {
+	statuses := dropStatusesFromInventory(map[string]interface{}{
+		"dropCampaignsInProgress": []interface{}{
+			map[string]interface{}{
+				"name":           "Linked Campaign",
+				"accountLinkURL": "https://example.com/link",
+				"self": map[string]interface{}{
+					"isAccountConnected": false,
+				},
+				"timeBasedDrops": []interface{}{
+					map[string]interface{}{
+						"name":                   "Reward",
+						"requiredMinutesWatched": float64(180),
+						"self": map[string]interface{}{
+							"dropInstanceID":        "drop-1",
+							"currentMinutesWatched": float64(180),
+							"isClaimed":             false,
+						},
+					},
+				},
+			},
+		},
+	})
+
+	if len(statuses) != 1 {
+		t.Fatalf("drop status count got %d want 1", len(statuses))
+	}
+	status := statuses[0]
+	if !status.AccountNotConnected {
+		t.Fatalf("drop should be marked as account not connected")
+	}
+	if status.Claimable {
+		t.Fatalf("drop should not be claimable without a linked account")
+	}
+	if status.AccountLinkURL != "https://example.com/link" {
+		t.Fatalf("account link url got %q", status.AccountLinkURL)
+	}
+}
+
+func TestClaimDropReportsFailureWhenAccountNotConnected(t *testing.T) {
+	tw := newTestTwitch(t, func(operation string) (*http.Response, error) {
+		if operation != "DropsPage_ClaimDropRewards" {
+			t.Fatalf("unexpected operation %q", operation)
+		}
+		return jsonResponse(http.StatusOK, `{"data":{"claimDropRewards":{"status":"ELIGIBLE_FOR_ALL","isUserAccountConnected":false}}}`), nil
+	})
+
+	ok, err := tw.ClaimDrop("drop-1")
+	if err != nil {
+		t.Fatalf("claim drop returned error: %v", err)
+	}
+	if ok {
+		t.Fatalf("claim should not be reported as successful without a linked account")
 	}
 }
 

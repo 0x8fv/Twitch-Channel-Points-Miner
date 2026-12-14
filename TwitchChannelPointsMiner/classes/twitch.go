@@ -82,6 +82,9 @@ type DropStatus struct {
 	RequiredValue  int
 	Claimable      bool
 	Claimed        bool
+	// AccountNotConnected is true when the campaign requires a linked game account that is missing.
+	AccountNotConnected bool
+	AccountLinkURL      string
 }
 
 func NewTwitch(username, userAgent, password string, logger debugLogger, anonymizer *privacy.Anonymizer) (*Twitch, error) {
@@ -1142,6 +1145,10 @@ func (t *Twitch) ClaimDrop(dropInstanceID string) (bool, error) {
 		return false, err
 	}
 	status := navigate(resp, "data.claimDropRewards.status")
+	if connected, ok := navigate(resp, "data.claimDropRewards.isUserAccountConnected").(bool); ok && !connected && status == "ELIGIBLE_FOR_ALL" {
+		// Twitch accepts the request, but the reward cannot be delivered without a linked game account.
+		return false, nil
+	}
 	switch status {
 	case "DROP_INSTANCE_ALREADY_CLAIMED", "ELIGIBLE_FOR_ALL":
 		return true, nil
@@ -1164,7 +1171,7 @@ func (t *Twitch) ClaimAllDropsFromInventoryWithStatuses() ([]ClaimedDrop, []Drop
 	statuses := dropStatusesFromInventory(inv)
 	var claimErr error
 	for _, status := range statuses {
-		if status.DropInstanceID == "" || status.Claimed {
+		if status.DropInstanceID == "" || status.Claimed || status.AccountNotConnected {
 			continue
 		}
 		ok, err := t.ClaimDrop(status.DropInstanceID)
@@ -1319,6 +1326,13 @@ func dropStatusesFromInventory(inv map[string]interface{}) []DropStatus {
 		campaignName := campaignNameFromInventory(campaign)
 		gameName := gameNameFromInventory(campaign)
 		channelName := channelNameFromInventory(campaign)
+		accountNotConnected := false
+		if campaignSelf, ok := campaign["self"].(map[string]interface{}); ok {
+			if connected, ok := campaignSelf["isAccountConnected"].(bool); ok && !connected {
+				accountNotConnected = true
+			}
+		}
+		accountLinkURL := mapStringValue(campaign, "accountLinkURL")
 		td, _ := campaign["timeBasedDrops"].([]interface{})
 		for _, d := range td {
 			inner, ok := d.(map[string]interface{})
@@ -1332,15 +1346,17 @@ func dropStatusesFromInventory(inv map[string]interface{}) []DropStatus {
 			claimed, _ := self["isClaimed"].(bool)
 			current, required := dropProgress(inner, self)
 			statuses = append(statuses, DropStatus{
-				DropInstanceID: mapStringValue(self, "dropInstanceID"),
-				RewardName:     rewardNameFromInventory(inner),
-				CampaignName:   campaignName,
-				GameName:       gameName,
-				ChannelName:    channelName,
-				CurrentValue:   current,
-				RequiredValue:  required,
-				Claimable:      dropClaimable(inner, self, current, required, claimed),
-				Claimed:        claimed,
+				DropInstanceID:      mapStringValue(self, "dropInstanceID"),
+				RewardName:          rewardNameFromInventory(inner),
+				CampaignName:        campaignName,
+				GameName:            gameName,
+				ChannelName:         channelName,
+				CurrentValue:        current,
+				RequiredValue:       required,
+				Claimable:           dropClaimable(inner, self, current, required, claimed) && !accountNotConnected,
+				Claimed:             claimed,
+				AccountNotConnected: accountNotConnected,
+				AccountLinkURL:      accountLinkURL,
 			})
 		}
 	}

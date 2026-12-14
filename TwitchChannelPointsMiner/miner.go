@@ -139,6 +139,7 @@ func normalizeStreamerList(values []string) []string {
 }
 
 type Miner struct {
+	notLinkedWarned            sync.Map
 	Username                   string
 	Password                   string
 	ClaimDropsStartup          bool
@@ -621,6 +622,15 @@ func (m *Miner) logDropStatuses(statuses []classpkg.DropStatus) {
 	for _, status := range statuses {
 		line := formatDropStatusLine(status)
 		if line == "" {
+			continue
+		}
+		if status.AccountNotConnected && !status.Claimed {
+			// Report a drop that waits on a missing account link only once, not every cycle.
+			if _, seen := m.notLinkedWarned.LoadOrStore(status.DropInstanceID, struct{}{}); seen {
+				continue
+			}
+			m.logger.Eventf(constants.EventDropStatus, "%s", line)
+			m.logger.Printf("Drop %q (%s) can not be claimed: game account is not linked to Twitch. Link it here: %s", status.RewardName, status.CampaignName, status.AccountLinkURL)
 			continue
 		}
 		m.logger.Eventf(constants.EventDropStatus, "%s", line)
@@ -1787,6 +1797,9 @@ func formatDropStatusTitle(game, campaign, reward string) string {
 func dropStatusLabel(status classpkg.DropStatus) string {
 	if status.Claimed {
 		return "CLAIMED"
+	}
+	if status.AccountNotConnected {
+		return "NOT_LINKED"
 	}
 	if status.Claimable || (status.RequiredValue > 0 && status.CurrentValue >= status.RequiredValue) {
 		return "CLAIMABLE"
