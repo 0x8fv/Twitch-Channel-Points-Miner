@@ -1295,6 +1295,10 @@ func (m *Miner) shouldPrioritizeStreak(streamer *entities.Streamer, now time.Tim
 	if m.streakCooldownBlocksCurrentStream(streamer, now) {
 		return false
 	}
+	if streamer.ChannelPoints < 0 {
+		// do not prioritize for watch streak if channel points disabled
+		return false
+	}
 	// ? Keep streak priority long enough for Twitch to issue the streak check (typically ~15 minutes).
 	return streamer.Stream.MinuteWatched < m.streakPriorityLimit(now)
 }
@@ -1670,15 +1674,11 @@ func (m *Miner) formattedStreamerPoints(streamer *entities.Streamer) string {
 	return formatChannelPoints(points)
 }
 
-func formatChannelPoints(points int) string {
-	value := points
-	if value < 0 {
-		value = -value
-	}
+func formatChannelPoints(value int) string {
 	switch {
-	case value >= 1_000_000:
+	case value >= 1_000_000 || value <= -1_000_000:
 		return formatPointsWithSuffix(value, 1_000_000, "M")
-	case value >= 1_000:
+	case value >= 1_000 || value <= -1_000:
 		return formatPointsWithSuffix(value, 1_000, "k")
 	default:
 		return fmt.Sprintf("%d", value)
