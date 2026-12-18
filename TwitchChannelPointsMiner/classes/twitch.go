@@ -706,7 +706,7 @@ func (t *Twitch) UpdateStream(streamer *entities.Streamer) error {
 	// they should count as warm-started, so try to re-watch them at least once a day
 	rewatch := false
 	if (info.WatchStreakComplete || streamer.CompletedWatchStreak || !streamer.Stream.WatchStreakMissing) &&
-		(info.AchievementAt.IsZero() || time.Now().Sub(info.AchievementAt) > 24 * time.Hour) {
+		!info.AchievementAt.IsZero() && time.Now().Sub(info.AchievementAt) > 24 * time.Hour {
 		// have to check for isWatchStreakOptOut, because streamers with that setting
 		// do not update their AchievementAt when they earn channel points
 		op := constants.ClonePersistedOperation(constants.GQLOperations.WatchStreakExperiment)
@@ -716,7 +716,9 @@ func (t *Twitch) UpdateStream(streamer *entities.Streamer) error {
 		op.Variables["channelID"] = streamer.ChannelID
 		var resp gqlWatchStreakExperimentResponse
 		if err := t.PostGQLDecode(op, &resp); err == nil {
-			rewatch = !resp.Data.ChannelViewerMilestoneSettings.IsWatchStreakOptOut
+			if settings := resp.Data.ChannelViewerMilestoneSettings; settings != nil {
+				rewatch = !settings.IsWatchStreakOptOut
+			}
 		}
 	}
 	if rewatch {
