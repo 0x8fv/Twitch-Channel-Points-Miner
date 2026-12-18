@@ -511,6 +511,7 @@ type streamInfoResult struct {
 	ViewersCount        int
 	CreatedAt           time.Time
 	WatchStreakComplete bool
+	AchievementAt       time.Time
 }
 
 func parseRFC3339Timestamp(value string) time.Time {
@@ -672,8 +673,8 @@ func (t *Twitch) streamInfo(streamer *entities.Streamer) (*streamInfoResult, err
 		return nil, err
 	}
 	if streamer.Settings.WatchStreak && streamer.ChannelID != "" {
-		achievementAt := t.rewardListAchievementAt(streamer.ChannelID)
-		result.WatchStreakComplete = currentStreamHasCompletedWatchStreak(result.CreatedAt, achievementAt)
+		result.AchievementAt = t.rewardListAchievementAt(streamer.ChannelID)
+		result.WatchStreakComplete = currentStreamHasCompletedWatchStreak(result.CreatedAt, result.AchievementAt)
 	}
 	return result, nil
 }
@@ -701,7 +702,29 @@ func (t *Twitch) UpdateStream(streamer *entities.Streamer) error {
 		info.CreatedAt,
 		constants.DropID,
 	)
-	if info.WatchStreakComplete {
+	// as of November 2026, very long streams have had their watch streaks reset even when
+	// they should count as warm-started, so try to re-watch them at least once a day
+	rewatch := false
+	if (info.WatchStreakComplete || streamer.CompletedWatchStreak || !streamer.Stream.WatchStreakMissing) &&
+		!info.AchievementAt.IsZero() && time.Now().Sub(info.AchievementAt) > 24 * time.Hour {
+		// have to check for isWatchStreakOptOut, because streamers with that setting
+		// do not update their AchievementAt when they earn channel points
+		op := constants.ClonePersistedOperation(constants.GQLOperations.WatchStreakExperiment)
+		if op.Variables == nil {
+			op.Variables = map[string]interface{}{}
+		}
+		op.Variables["channelID"] = streamer.ChannelID
+		var resp gqlWatchStreakExperimentResponse
+		if err := t.PostGQLDecode(op, &resp); err == nil {
+			if settings := resp.Data.ChannelViewerMilestoneSettings; settings != nil {
+				rewatch = !settings.IsWatchStreakOptOut
+			}
+		}
+	}
+	if rewatch {
+		streamer.CompletedWatchStreak = false
+		streamer.Stream.WatchStreakMissing = true
+	} else if info.WatchStreakComplete {
 		streamer.CompletedWatchStreak = true
 		streamer.Stream.WatchStreakMissing = false
 	}

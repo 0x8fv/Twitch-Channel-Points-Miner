@@ -100,6 +100,14 @@ type gqlRewardListResponse struct {
 	} `json:"data"`
 }
 
+type gqlWatchStreakExperimentResponse struct {
+	Data struct {
+		ChannelViewerMilestoneSettings *struct {
+			IsWatchStreakOptOut bool `json:"isWatchStreakOptOut"`
+		} `json:"channelViewerMilestoneSettings"`
+	} `json:"data"`
+}
+
 func gameToInterfaceMap(game *gqlGame) map[string]interface{} {
 	if game == nil {
 		return nil
