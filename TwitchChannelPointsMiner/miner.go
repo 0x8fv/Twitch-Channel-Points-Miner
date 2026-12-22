@@ -531,6 +531,7 @@ func (m *Miner) run(streamers []string, useFollowers bool, order entities.Follow
 		} else {
 			m.handlePointsUpdate(s, prev, "")
 		}
+		s.WatchStreakLength = -1 // this will get set inside updatePresence
 		m.updatePresence(s)
 		streamerObjs = append(streamerObjs, s)
 		m.initialPoints[streamerInitialPointsKey(s)] = s.ChannelPoints
@@ -1598,8 +1599,8 @@ func (m *Miner) logOnline(streamer *entities.Streamer) {
 		gameSuffix = fmt.Sprintf(" | %s %s", fmt.Sprintf("%sPlaying:%s", colorGameLabel, colorReset), suffix)
 	}
 	extrainfoSuffix := ""
-	if m.twitch != nil && streamer != nil && streamer.ChannelID != "" {
-		extrainfoSuffix = m.twitch.LogExtraInfo(streamer.ChannelID, true)
+	if m.twitch != nil && streamer != nil {
+		extrainfoSuffix = m.twitch.LogExtraInfo(streamer, true)
 	}
 	m.logger.EmojiEventf(":partying_face:", constants.EventStreamerOnline, "%s (%s%s%s points) is %sOnline%s!%s%s", name, colorCyan, points, colorReset, colorGreen, colorReset, gameSuffix, extrainfoSuffix)
 }
@@ -1608,8 +1609,8 @@ func (m *Miner) logOffline(streamer *entities.Streamer) {
 	name := m.styledStreamerName(streamer)
 	points := m.formattedStreamerPoints(streamer)
 	extrainfoSuffix := ""
-	if m.twitch != nil && streamer != nil && streamer.ChannelID != "" {
-		extrainfoSuffix = m.twitch.LogExtraInfo(streamer.ChannelID, false)
+	if m.twitch != nil && streamer != nil {
+		extrainfoSuffix = m.twitch.LogExtraInfo(streamer, false)
 	}
 	m.logger.EmojiEventf(":sleeping:", constants.EventStreamerOffline, "%s (%s%s%s points) is %sOffline%s!%s", name, colorCyan, points, colorReset, colorRed, colorReset, extrainfoSuffix)
 }

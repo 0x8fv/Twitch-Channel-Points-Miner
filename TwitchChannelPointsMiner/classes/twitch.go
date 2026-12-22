@@ -606,26 +606,27 @@ func (t *Twitch) rewardListAchievementAt(channelID string) time.Time {
 	return extractWatchStreakAchievementAt(&resp)
 }
 
-func (t *Twitch) LogExtraInfo(channelID string, online bool) string {
-	if channelID == "" {
+func (t *Twitch) LogExtraInfo(streamer *entities.Streamer, online bool) string {
+	if streamer.ChannelID == "" {
 		return ""
 	}
 	op := constants.ClonePersistedOperation(constants.GQLOperations.RewardList)
 	if op.Variables == nil {
 		op.Variables = map[string]interface{}{}
 	}
-	op.Variables["channelID"] = channelID
+	op.Variables["channelID"] = streamer.ChannelID
 	var resp gqlRewardListResponse
 	if err := t.PostGQLDecode(op, &resp); err != nil {
-		t.debugf("RewardList lookup failed for channel %s: %v", channelID, err)
+		t.debugf("RewardList lookup failed for channel %s: %v", streamer.ChannelID, err)
 		return ""
 	}
-	extrainfoSuffix := fmt.Sprintf(" | streak length %d", extractWatchStreakLength(&resp))
+	streamer.WatchStreakLength = extractWatchStreakLength(&resp)
+	extrainfoSuffix := fmt.Sprintf(" | streak length %d", streamer.WatchStreakLength)
 	if expiresAt := extractWatchStreakExpiresAt(&resp); !expiresAt.IsZero() {
 		extrainfoSuffix += fmt.Sprintf(" | expires at %s", expiresAt.Local())
 	}
 	if online {
-		if createdAt := t.fallbackStreamCreatedAt(channelID); !createdAt.IsZero() {
+		if createdAt := t.fallbackStreamCreatedAt(streamer.ChannelID); !createdAt.IsZero() {
 			extrainfoSuffix += fmt.Sprintf(" | started at %s", createdAt.Local())
 		}
 		if achievementAt := extractWatchStreakAchievementAt(&resp); !achievementAt.IsZero() {
@@ -1731,6 +1732,7 @@ func (t *Twitch) RecoverStreak(streamer *entities.Streamer) (bool, error) {
 	if &resp0 == nil || resp0.Data.Channel == nil || resp0.Data.Channel.Self == nil {
 		return false, fmt.Errorf("RewardList response does not have data.channel.self for channel %s", streamer.ChannelID)
 	}
+	streamer.WatchStreakLength = extractWatchStreakLength(&resp0)
 	if expiresAt := extractWatchStreakExpiresAt(&resp0); expiresAt.IsZero() {
 		// streak not expiring ... or some missing data in getting expiresAt
 		return false, nil
@@ -1745,7 +1747,7 @@ func (t *Twitch) RecoverStreak(streamer *entities.Streamer) (bool, error) {
 			missedstreamids = append(missedstreamids, id.ID)
 		}
 	}
-	return t.findEligibleClipOrVod(streamer, missedstreamids, true, rewardlistop, extractWatchStreakLength(&resp0))
+	return t.findEligibleClipOrVod(streamer, missedstreamids, true, rewardlistop, streamer.WatchStreakLength)
 }
 
 func operationLabel(payload interface{}, includeNote bool) string {
