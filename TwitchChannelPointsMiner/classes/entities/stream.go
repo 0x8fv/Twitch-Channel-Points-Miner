@@ -30,6 +30,7 @@ type Stream struct {
 	StreamUpAt         time.Time
 	lastUpdate         time.Time
 	lastMinuteUpdate   time.Time
+	IsMissingClipsAndVods bool
 }
 
 func NewStream() *Stream {

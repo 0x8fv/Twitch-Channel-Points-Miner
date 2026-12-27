@@ -643,6 +643,18 @@ func (m *Miner) contextRefresher(streamers []*entities.Streamer, stop <-chan str
 					// TODO: Fix Available Campaigns
 					// m.refreshCampaigns(s)
 				}
+				if s.IsOnline && !s.CompletedWatchStreak && s.WatchStreakLength >= 2 &&
+						m.twitch != nil && s.Stream != nil && s.Stream.BroadcastID != "" {
+					// check clip/vod recoverability of not-yet-extended online streams with length >= 2
+					// there might be other missed streams than this one that are recoverable,
+					// but we can't get MissedStreams IDs until 30 minutes after going offline
+					recoverable, err := m.twitch.FindEligibleClipOrVod(s, []string{s.Stream.BroadcastID}, false)
+					if err == nil && !recoverable {
+						s.Stream.IsMissingClipsAndVods = true
+					} else {
+						s.Stream.IsMissingClipsAndVods = false
+					}
+				}
 			}
 		case <-stop:
 			return
@@ -983,15 +995,19 @@ func (m *Miner) pickStreamersToWatch(streamers []*entities.Streamer) []*entities
 		}
 		if !s.WatchStreakAchievementAt.IsZero() && now.Sub(s.WatchStreakAchievementAt) > 20 * 24 * time.Hour {
 			// elevate priority rank for streaks that have not been extended in a long time
+			rank -= 4
+		} else if false { ////
 			// todo: cache most-recent watch/watch_streak points earn time, twitch seems to
 			// use that for the 30 day reset rather than achievement time (which gets
-			// updated to the end time of a missed stream if the streak is recovered)
+			// updated to the end time of a missed stream when a streak is recovered)
 			rank -= 4
 		}
-		// todo: check recoverability as part of 20-minute refresh cycle for online streams,
-		// elevate priority for length >= 2 non-recoverable streams
+		if s.WatchStreakLength >= 2 && s.Stream != nil && s.Stream.IsMissingClipsAndVods {
+			// elevate priority rank for length >= 2 non-recoverable streams
+			rank -= 2
+		}
 		if s.WatchStreakLength == 1 {
-			// prioritize length-1 streaks to extend them to recoverable length
+			// elevate priority rank for length-1 streaks to extend them to recoverable length
 			rank -= 1
 		}
 		game := ""

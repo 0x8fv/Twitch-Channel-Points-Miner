@@ -1513,7 +1513,7 @@ func displayName(name string) string {
 	return strings.ToUpper(name[:1]) + name[1:]
 }
 
-func (t *Twitch) findEligibleClipOrVod(streamer *entities.Streamer, broadcastids []string, watch bool) (bool, error) {
+func (t *Twitch) FindEligibleClipOrVod(streamer *entities.Streamer, broadcastids []string, watch bool) (bool, error) {
 	// find eligible clip or vod with broadcastID matching a list of candidates
 	// if watch is false, just return whether a matching clip or vod is found
 	// if watch is true, watch the found clips or vods until streak expiration goes back to null
@@ -1744,7 +1744,7 @@ func (t *Twitch) RecoverStreak(streamer *entities.Streamer) (bool, error) {
 			missedstreamids = append(missedstreamids, id.ID)
 		}
 	}
-	return t.findEligibleClipOrVod(streamer, missedstreamids, true)
+	return t.FindEligibleClipOrVod(streamer, missedstreamids, true)
 }
 
 func operationLabel(payload interface{}, includeNote bool) string {
