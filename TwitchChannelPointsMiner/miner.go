@@ -977,6 +977,23 @@ func (m *Miner) pickStreamersToWatch(streamers []*entities.Streamer) []*entities
 		if excluded {
 			continue
 		}
+		if !s.WatchStreakExpiresAt.IsZero() {
+			// elevate priority rank for expiring streaks
+			rank -= 8
+		}
+		if !s.WatchStreakAchievementAt.IsZero() && now.Sub(s.WatchStreakAchievementAt) > 20 * 24 * time.Hour {
+			// elevate priority rank for streaks that have not been extended in a long time
+			// todo: cache most-recent watch/watch_streak points earn time, twitch seems to
+			// use that for the 30 day reset rather than achievement time (which gets
+			// updated to the end time of a missed stream if the streak is recovered)
+			rank -= 4
+		}
+		// todo: check recoverability as part of 20-minute refresh cycle for online streams,
+		// elevate priority for length >= 2 non-recoverable streams
+		if s.WatchStreakLength == 1 {
+			// prioritize length-1 streaks to extend them to recoverable length
+			rank -= 1
+		}
 		game := ""
 		if s.Stream != nil {
 			game = strings.ToLower(strings.TrimSpace(s.Stream.GameName()))

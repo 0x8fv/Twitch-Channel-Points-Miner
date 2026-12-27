@@ -603,6 +603,8 @@ func (t *Twitch) rewardList(streamer *entities.Streamer) (*gqlRewardListResponse
 		return &resp, fmt.Errorf("RewardList lookup failed for channel %s: %v", streamer.ChannelID, err)
 	}
 	streamer.WatchStreakLength = extractWatchStreakLength(&resp)
+	streamer.WatchStreakExpiresAt = extractWatchStreakExpiresAt(&resp)
+	streamer.WatchStreakAchievementAt = extractWatchStreakAchievementAt(&resp)
 	return &resp, nil
 }
 
