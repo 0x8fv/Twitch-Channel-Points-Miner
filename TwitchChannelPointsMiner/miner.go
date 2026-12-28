@@ -509,20 +509,23 @@ func (m *Miner) run(streamers []string, useFollowers bool, order entities.Follow
 			StreamerURL: fmt.Sprintf("%s/%s", constants.URL, name),
 		}
 		id, err := m.twitch.GetChannelID(name)
-		if err != nil {
-			// if channel id can't be gotten from twitch, try checking warm start cache
-			// in case streamer has changed names recently
-			id = ""
-			if m.warmStartCache != nil {
-				entry, ok := m.warmStartCache.get(name)
-				if ok {
+		if m.warmStartCache != nil {
+			entry, ok := m.warmStartCache.get(name)
+			if ok {
+				// check warm start cache for channel id in case streamer has
+				// changed names recently and id can't be gotten from twitch
+				if err != nil {
 					id = strings.TrimSpace(entry.ChannelID)
 				}
+				// initialize WatchPointsLastEarned from warm start cache
+				if !entry.WatchPointsLastEarned.IsZero() {
+					s.WatchPointsLastEarned = entry.WatchPointsLastEarned
+				}
 			}
-			if id == "" {
-				m.logger.Printf("skip %s: %v", m.rawStreamerName(name), err)
-				continue
-			}
+		}
+		if err != nil && id == "" {
+			m.logger.Printf("skip %s: %v", m.rawStreamerName(name), err)
+			continue
 		}
 		s.ChannelID = id
 		prev := s.ChannelPoints
@@ -996,10 +999,10 @@ func (m *Miner) pickStreamersToWatch(streamers []*entities.Streamer) []*entities
 		if !s.WatchStreakAchievementAt.IsZero() && now.Sub(s.WatchStreakAchievementAt) > 20 * 24 * time.Hour {
 			// elevate priority rank for streaks that have not been extended in a long time
 			rank -= 4
-		} else if false { ////
-			// todo: cache most-recent watch/watch_streak points earn time, twitch seems to
-			// use that for the 30 day reset rather than achievement time (which gets
-			// updated to the end time of a missed stream when a streak is recovered)
+		} else if !s.WatchPointsLastEarned.IsZero() && now.Sub(s.WatchPointsLastEarned) > 20 * 24 * time.Hour {
+			// WatchPointsLastEarned time seems to be what twitch backend actually uses
+			// with a roughly 30 day expiration, AchievementAt time can be more recent since
+			// it gets updated to the end time of a missed stream when a streak is recovered
 			rank -= 4
 		}
 		if s.WatchStreakLength >= 2 && s.Stream != nil && s.Stream.IsMissingClipsAndVods {
@@ -1998,10 +2001,12 @@ func (m *Miner) updateHistory(streamer *entities.Streamer, reason string, amount
 		if streamer.Stream.WatchStreakMissing && streamer.Stream.WatchCount >= 2 {
 			markActualStreakCompleted(streamer)
 		}
+		streamer.WatchPointsLastEarned = time.Now()
 		m.syncActiveStreakWatch(streamer, time.Now())
 		return
 	}
 	if reason == "WATCH_STREAK" {
+		streamer.WatchPointsLastEarned = time.Now()
 		markActualStreakCompleted(streamer)
 	}
 	m.syncActiveStreakWatch(streamer, time.Now())

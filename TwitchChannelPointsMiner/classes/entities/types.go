@@ -124,6 +124,7 @@ type Streamer struct {
 	WatchStreakLength            int                `json:"-"`
 	WatchStreakExpiresAt         time.Time          `json:"-"`
 	WatchStreakAchievementAt     time.Time          `json:"-"`
+	WatchPointsLastEarned        time.Time          `json:"-"`
 }
 
 type ActiveMultiplier struct {

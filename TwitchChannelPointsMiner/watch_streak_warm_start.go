@@ -19,14 +19,15 @@ const (
 )
 
 type watchStreakWarmStartEntry struct {
-	AccountName        string    `json:"account_name"`
-	StreamerLogin      string    `json:"streamer_login"`
-	ChannelID          string    `json:"channel_id,omitempty"`
-	BroadcastID        string    `json:"broadcast_id,omitempty"`
-	StreamCreatedAt    time.Time `json:"stream_created_at,omitempty"`
-	WatchStreakMissing bool      `json:"watch_streak_missing"`
-	CheckedAt          time.Time `json:"checked_at,omitempty"`
-	IsOnline           bool      `json:"is_online"`
+	AccountName           string    `json:"account_name"`
+	StreamerLogin         string    `json:"streamer_login"`
+	ChannelID             string    `json:"channel_id,omitempty"`
+	BroadcastID           string    `json:"broadcast_id,omitempty"`
+	StreamCreatedAt       time.Time `json:"stream_created_at,omitempty"`
+	WatchStreakMissing    bool      `json:"watch_streak_missing"`
+	CheckedAt             time.Time `json:"checked_at,omitempty"`
+	IsOnline              bool      `json:"is_online"`
+	WatchPointsLastEarned time.Time `json:"watch_points_last_earned,omitempty"`
 }
 
 type watchStreakWarmStartFile struct {
@@ -155,6 +156,9 @@ func (c *watchStreakWarmStartCache) updateFromStreamer(streamer *entities.Stream
 		entry.BroadcastID = strings.TrimSpace(streamer.Stream.BroadcastID)
 		entry.StreamCreatedAt = streamer.Stream.CreatedAt
 		entry.WatchStreakMissing = streamer.Stream.WatchStreakMissing
+	}
+	if !streamer.WatchPointsLastEarned.IsZero() {
+		entry.WatchPointsLastEarned = streamer.WatchPointsLastEarned
 	}
 
 	key := c.key(streamer.Username)
