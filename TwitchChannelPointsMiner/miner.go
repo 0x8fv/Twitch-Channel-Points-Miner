@@ -992,24 +992,25 @@ func (m *Miner) pickStreamersToWatch(streamers []*entities.Streamer) []*entities
 		if excluded {
 			continue
 		}
-		if !s.WatchStreakExpiresAt.IsZero() {
-			// elevate priority rank for expiring streaks
-			rank -= 8
-		}
-		if !s.WatchStreakAchievementAt.IsZero() && now.Sub(s.WatchStreakAchievementAt) > 20 * 24 * time.Hour {
-			// elevate priority rank for streaks that have not been extended in a long time
-			rank -= 4
-		} else if !s.WatchPointsLastEarned.IsZero() && now.Sub(s.WatchPointsLastEarned) > 20 * 24 * time.Hour {
-			// WatchPointsLastEarned time seems to be what twitch backend actually uses
-			// with a roughly 30 day expiration, AchievementAt time can be more recent since
-			// it gets updated to the end time of a missed stream when a streak is recovered
-			rank -= 4
-		}
-		if s.WatchStreakLength >= 2 && s.Stream != nil && s.Stream.IsMissingClipsAndVods {
-			// elevate priority rank for length >= 2 non-recoverable streams
-			rank -= 2
-		}
-		if s.WatchStreakLength == 1 {
+		if s.WatchStreakLength >= 2 {
+			if !s.WatchStreakExpiresAt.IsZero() {
+				// elevate priority rank for expiring streaks
+				rank -= 8
+			}
+			if !s.WatchStreakAchievementAt.IsZero() && now.Sub(s.WatchStreakAchievementAt) > 20 * 24 * time.Hour {
+				// elevate priority rank for streaks that have not been extended in a long time
+				rank -= 4
+			} else if !s.WatchPointsLastEarned.IsZero() && now.Sub(s.WatchPointsLastEarned) > 20 * 24 * time.Hour {
+				// WatchPointsLastEarned time seems to be what twitch backend actually uses
+				// with a roughly 30 day expiration, AchievementAt time can be more recent since
+				// it gets updated to the end time of a missed stream when a streak is recovered
+				rank -= 4
+			}
+			if s.Stream != nil && s.Stream.IsMissingClipsAndVods {
+				// elevate priority rank for length >= 2 non-recoverable streams
+				rank -= 2
+			}
+		} else if s.WatchStreakLength == 1 {
 			// elevate priority rank for length-1 streaks to extend them to recoverable length
 			rank -= 1
 		}
