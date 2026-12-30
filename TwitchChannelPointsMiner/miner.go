@@ -509,20 +509,23 @@ func (m *Miner) run(streamers []string, useFollowers bool, order entities.Follow
 			StreamerURL: fmt.Sprintf("%s/%s", constants.URL, name),
 		}
 		id, err := m.twitch.GetChannelID(name)
-		if err != nil {
-			// if channel id can't be gotten from twitch, try checking warm start cache
-			// in case streamer has changed names recently
-			id = ""
-			if m.warmStartCache != nil {
-				entry, ok := m.warmStartCache.get(name)
-				if ok {
+		if m.warmStartCache != nil {
+			entry, ok := m.warmStartCache.get(name)
+			if ok {
+				// check warm start cache for channel id in case streamer has
+				// changed names recently and id can't be gotten from twitch
+				if err != nil {
 					id = strings.TrimSpace(entry.ChannelID)
 				}
+				// initialize WatchPointsLastEarned from warm start cache
+				if !entry.WatchPointsLastEarned.IsZero() {
+					s.WatchPointsLastEarned = entry.WatchPointsLastEarned
+				}
 			}
-			if id == "" {
-				m.logger.Printf("skip %s: %v", m.rawStreamerName(name), err)
-				continue
-			}
+		}
+		if err != nil && id == "" {
+			m.logger.Printf("skip %s: %v", m.rawStreamerName(name), err)
+			continue
 		}
 		s.ChannelID = id
 		prev := s.ChannelPoints
@@ -531,6 +534,7 @@ func (m *Miner) run(streamers []string, useFollowers bool, order entities.Follow
 		} else {
 			m.handlePointsUpdate(s, prev, "")
 		}
+		s.WatchStreakLength = -1 // this will get set inside updatePresence
 		m.updatePresence(s)
 		streamerObjs = append(streamerObjs, s)
 		m.initialPoints[streamerInitialPointsKey(s)] = s.ChannelPoints
@@ -641,6 +645,18 @@ func (m *Miner) contextRefresher(streamers []*entities.Streamer, stop <-chan str
 					m.handlePointsUpdate(s, prev, "")
 					// TODO: Fix Available Campaigns
 					// m.refreshCampaigns(s)
+				}
+				if s.IsOnline && !s.CompletedWatchStreak && s.WatchStreakLength >= 2 &&
+						m.twitch != nil && s.Stream != nil && s.Stream.BroadcastID != "" {
+					// check clip/vod recoverability of not-yet-extended online streams with length >= 2
+					// there might be other missed streams than this one that are recoverable,
+					// but we can't get MissedStreams IDs until 30 minutes after going offline
+					recoverable, err := m.twitch.FindEligibleClipOrVod(s, []string{s.Stream.BroadcastID}, false)
+					if err == nil && !recoverable {
+						s.Stream.IsMissingClipsAndVods = true
+					} else {
+						s.Stream.IsMissingClipsAndVods = false
+					}
 				}
 			}
 		case <-stop:
@@ -975,6 +991,28 @@ func (m *Miner) pickStreamersToWatch(streamers []*entities.Streamer) []*entities
 		rank, excluded := m.gamePreference(s)
 		if excluded {
 			continue
+		}
+		if s.WatchStreakLength >= 2 {
+			if !s.WatchStreakExpiresAt.IsZero() {
+				// elevate priority rank for expiring streaks
+				rank -= 8
+			}
+			if !s.WatchStreakAchievementAt.IsZero() && now.Sub(s.WatchStreakAchievementAt) > 20 * 24 * time.Hour {
+				// elevate priority rank for streaks that have not been extended in a long time
+				rank -= 4
+			} else if !s.WatchPointsLastEarned.IsZero() && now.Sub(s.WatchPointsLastEarned) > 20 * 24 * time.Hour {
+				// WatchPointsLastEarned time seems to be what twitch backend actually uses
+				// with a roughly 30 day expiration, AchievementAt time can be more recent since
+				// it gets updated to the end time of a missed stream when a streak is recovered
+				rank -= 4
+			}
+			if s.Stream != nil && s.Stream.IsMissingClipsAndVods {
+				// elevate priority rank for length >= 2 non-recoverable streams
+				rank -= 2
+			}
+		} else if s.WatchStreakLength == 1 {
+			// elevate priority rank for length-1 streaks to extend them to recoverable length
+			rank -= 1
 		}
 		game := ""
 		if s.Stream != nil {
@@ -1598,8 +1636,8 @@ func (m *Miner) logOnline(streamer *entities.Streamer) {
 		gameSuffix = fmt.Sprintf(" | %s %s", fmt.Sprintf("%sPlaying:%s", colorGameLabel, colorReset), suffix)
 	}
 	extrainfoSuffix := ""
-	if m.twitch != nil && streamer != nil && streamer.ChannelID != "" {
-		extrainfoSuffix = m.twitch.LogExtraInfo(streamer.ChannelID, true)
+	if m.twitch != nil && streamer != nil {
+		extrainfoSuffix = m.twitch.LogExtraInfo(streamer, true)
 	}
 	m.logger.EmojiEventf(":partying_face:", constants.EventStreamerOnline, "%s (%s%s%s points) is %sOnline%s!%s%s", name, colorCyan, points, colorReset, colorGreen, colorReset, gameSuffix, extrainfoSuffix)
 }
@@ -1608,8 +1646,8 @@ func (m *Miner) logOffline(streamer *entities.Streamer) {
 	name := m.styledStreamerName(streamer)
 	points := m.formattedStreamerPoints(streamer)
 	extrainfoSuffix := ""
-	if m.twitch != nil && streamer != nil && streamer.ChannelID != "" {
-		extrainfoSuffix = m.twitch.LogExtraInfo(streamer.ChannelID, false)
+	if m.twitch != nil && streamer != nil {
+		extrainfoSuffix = m.twitch.LogExtraInfo(streamer, false)
 	}
 	m.logger.EmojiEventf(":sleeping:", constants.EventStreamerOffline, "%s (%s%s%s points) is %sOffline%s!%s", name, colorCyan, points, colorReset, colorRed, colorReset, extrainfoSuffix)
 }
@@ -1964,10 +2002,12 @@ func (m *Miner) updateHistory(streamer *entities.Streamer, reason string, amount
 		if streamer.Stream.WatchStreakMissing && streamer.Stream.WatchCount >= 2 {
 			markActualStreakCompleted(streamer)
 		}
+		streamer.WatchPointsLastEarned = time.Now()
 		m.syncActiveStreakWatch(streamer, time.Now())
 		return
 	}
 	if reason == "WATCH_STREAK" {
+		streamer.WatchPointsLastEarned = time.Now()
 		markActualStreakCompleted(streamer)
 	}
 	m.syncActiveStreakWatch(streamer, time.Now())

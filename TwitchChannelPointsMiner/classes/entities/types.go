@@ -121,6 +121,10 @@ type Streamer struct {
 	History                      map[string]*HistoryEntry
 	HistoryMu                    sync.Mutex
 	CommunityGoals               map[string]*CommunityGoal `json:"-"`
+	WatchStreakLength            int                `json:"-"`
+	WatchStreakExpiresAt         time.Time          `json:"-"`
+	WatchStreakAchievementAt     time.Time          `json:"-"`
+	WatchPointsLastEarned        time.Time          `json:"-"`
 }
 
 type ActiveMultiplier struct {
